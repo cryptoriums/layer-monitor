@@ -133,6 +133,9 @@ type bufferedReward struct {
 
 // ProcessorConfig holds optional configuration for the processor.
 type ProcessorConfig struct {
+	// Validators, when set, attributes commit signatures by index to the
+	// validator set of the commit height (absent votes carry no address).
+	Validators                ValidatorSetFetcher
 	WalletAddress             string   // Our wallet address (tellor1xxx) for reporter "our" metric labels
 	ValidatorConsensusAddress string   // Our validator consensus address (tellorvalcons) for validator "our" metric labels
 	LayerAPIURLs              []string // Layer API URLs for fetching reporters at startup
@@ -174,6 +177,15 @@ type Processor struct {
 	// stale, so it is discarded rather than trusted. See insertBlockSigns.
 	ourSigIndex   int // -1 when not yet learned
 	ourSigSetSize int
+
+	// Validator set of the last attributed commit height, cached by its
+	// validators_hash, plus the previous block's height and header hash so the
+	// next commit's set is known without an RPC call. See recordBlockSigns.
+	prevHeight          int64
+	prevValsHash        []byte
+	valsHash            []byte
+	valsAddrs           [][]byte
+	validatorsFallbacks prometheus.Counter
 
 	// Batch insert buffer for oracle reports.
 	reportBuffer []bufferedReport
@@ -247,6 +259,12 @@ func NewWithConfig(
 		Name:      "missed_our_reporter_cycles_total",
 		Help:      "Total reporter cycles our reporter missed",
 	})
+	p.validatorsFallbacks = promauto.With(cfg.Registerer).NewCounter(prometheus.CounterOpts{
+		Namespace: monitor.MetricsNamespace,
+		Subsystem: "processor",
+		Name:      "validators_fetch_fallback_total",
+		Help:      "Blocks whose commit signatures were attributed without the validator set",
+	})
 	// Do not pre-seed knownReporters from the API: jailed/inactive reporters
 	// that never submit would be counted as missing every cycle, inflating the
 	// network miss rate. Build the list incrementally from actual reports only.
@@ -262,7 +280,7 @@ func (p *Processor) ProcessBlock(ctx context.Context, blockEv ctypes.EventDataNe
 	}
 	p.insertTx(blockEv)
 	p.insertEvents(ctx, blockEv)
-	p.insertBlockSigns(blockEv)
+	p.recordBlockSigns(ctx, blockEv)
 	p.evaluatePendingCycles(blockEv.Block.Height)
 }
 

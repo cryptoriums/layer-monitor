@@ -32,6 +32,8 @@ type BlockFetcher interface {
 	EarliestHeight(ctx context.Context) (int64, error)
 	// FetchBlock returns block data for the specified height.
 	FetchBlock(ctx context.Context, height int64) (ctypes.EventDataNewBlock, error)
+	// Validators returns the validator addresses at a height in commit order.
+	processor.ValidatorSetFetcher
 }
 
 const ComponentName = "monitor"
@@ -131,6 +133,7 @@ func NewWithFetcher(ctx context.Context, logger log.Logger, cfg Config, db db.Db
 		ValidatorConsensusAddress: cfg.ValidatorConsensusAddress,
 		LayerAPIURLs:              cfg.LayerAPIURLs,
 		Registerer:                cfg.Registerer,
+		Validators:                fetcher,
 	}
 
 	return &Monitor{
