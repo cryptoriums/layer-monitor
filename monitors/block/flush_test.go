@@ -110,3 +110,8 @@ func TestFlushFailureRemainsPendingForRetry(t *testing.T) {
 	require.Equal(t, 2, proc.flushes)
 	require.Zero(t, monitor.unflushedBlocks)
 }
+
+// Validators satisfies BlockFetcher; this fetcher has no validator set.
+func (rangeFetcher) Validators(_ context.Context, _ int64) ([][]byte, error) {
+	return nil, nil
+}

@@ -15,9 +15,9 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	ctypes "github.com/cometbft/cometbft/types"
-	"github.com/stretchr/testify/require"
 	blockdb "github.com/cryptoriums/layer-monitor/db"
 	blockprocessor "github.com/cryptoriums/layer-monitor/monitors/block/processor"
+	"github.com/stretchr/testify/require"
 	"github.com/tellor-io/layer/x/oracle/types"
 )
 
@@ -184,6 +184,7 @@ type mockFetcher struct {
 	earliestHeight int64 // simulated pruned floor; 0 => unknown (no clamp)
 	firstCall      bool
 	fetchedHeights map[int64]struct{} // Track which heights were fetched (for backfill testing)
+	validators     [][]byte
 }
 
 func newMockFetcher(t *testing.T, fixtures []ctypes.EventDataNewBlock) *mockFetcher {
@@ -308,4 +309,11 @@ func (m *mockFetcher) FetchedHeights() map[int64]struct{} {
 		copy[h] = struct{}{}
 	}
 	return copy
+}
+
+// Validators returns the validator set configured on the mock; nil means none.
+func (m *mockFetcher) Validators(_ context.Context, _ int64) ([][]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.validators, nil
 }
