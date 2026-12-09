@@ -24,6 +24,7 @@ import (
 	"github.com/cryptoriums/layer-monitor/web"
 	"github.com/joho/godotenv"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 
 	"cosmossdk.io/log"
@@ -72,7 +73,7 @@ func runMonitor(cmd *cobra.Command, _ []string) {
 		fmt.Fprintf(os.Stderr, "warning: could not load config file %s: %v\n", configPath, err)
 	}
 
-	logger := log.NewLogger(os.Stdout)
+	logger := log.NewLogger(os.Stdout, log.LevelOption(logLevelFromEnv()))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -487,4 +488,18 @@ func firstPublicURL(urlList string) string {
 		return u
 	}
 	return ""
+}
+
+// logLevelFromEnv returns the log level from LOG_LEVEL (debug, info, warn, error), defaulting to info.
+func logLevelFromEnv() zerolog.Level {
+	v := strings.TrimSpace(os.Getenv("LOG_LEVEL"))
+	if v == "" {
+		return zerolog.InfoLevel
+	}
+	lvl, err := zerolog.ParseLevel(strings.ToLower(v))
+	if err != nil || lvl == zerolog.NoLevel {
+		fmt.Fprintf(os.Stderr, "warning: invalid LOG_LEVEL %q, using info\n", v)
+		return zerolog.InfoLevel
+	}
+	return lvl
 }
