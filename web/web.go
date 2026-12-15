@@ -1684,7 +1684,7 @@ func (s *Server) fetchReporters(ctx context.Context) map[string]*reportertypes.R
 		}
 
 		var result reportertypes.QueryReportersResponse
-		if err := s.cdc.UnmarshalJSON(body, &result); err != nil {
+		if err := unmarshalReportersJSON(body, &result); err != nil {
 			s.logger.Error("fetchReporters unmarshal error", "node", baseURL, "error", err, "bodyLen", len(body))
 			continue
 		}
@@ -1777,6 +1777,13 @@ func (s *Server) fetchSelectionsForReporter(ctx context.Context, reporterAddr st
 // unmarshalSelectionsJSON tolerates response fields added by newer Layer versions.
 // The monitor only reads concrete reporter types here, so no interface unpacking is needed.
 func unmarshalSelectionsJSON(body []byte, result *reportertypes.QuerySelectionsToResponse) error {
+	unmarshaler := jsonpb.Unmarshaler{AllowUnknownFields: true}
+	return unmarshaler.Unmarshal(strings.NewReader(string(body)), result)
+}
+
+// unmarshalReportersJSON tolerates reporter fields added by newer Layer versions (e.g. two_bit_address).
+// Reporter types have no Any fields, so no interface unpacking is needed.
+func unmarshalReportersJSON(body []byte, result *reportertypes.QueryReportersResponse) error {
 	unmarshaler := jsonpb.Unmarshaler{AllowUnknownFields: true}
 	return unmarshaler.Unmarshal(strings.NewReader(string(body)), result)
 }
