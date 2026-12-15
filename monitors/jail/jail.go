@@ -1,6 +1,7 @@
 package jail
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/cosmos/cosmos-sdk/codec"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
+	"github.com/cosmos/gogoproto/jsonpb"
 )
 
 const (
@@ -229,12 +231,19 @@ func (m *Monitor) doFetchReporters(ctx context.Context, url string, cdc *codec.P
 	}
 
 	var result reportertypes.QueryReportersResponse
-	if err := cdc.UnmarshalJSON(body, &result); err != nil {
+	if err := unmarshalReportersJSON(body, &result); err != nil {
 		m.logger.Debug("reporter decode error", "url", url, "error", err)
 		return nil, false
 	}
 
 	return result.Reporters, true
+}
+
+// unmarshalReportersJSON tolerates reporter fields added by newer Layer versions (e.g. two_bit_address).
+// Reporter types have no Any fields, so no interface unpacking is needed.
+func unmarshalReportersJSON(body []byte, result *reportertypes.QueryReportersResponse) error {
+	unmarshaler := jsonpb.Unmarshaler{AllowUnknownFields: true}
+	return unmarshaler.Unmarshal(bytes.NewReader(body), result)
 }
 
 func (m *Monitor) fetchAllValidators(ctx context.Context) []stakingtypes.Validator {
