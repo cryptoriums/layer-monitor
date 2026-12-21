@@ -659,7 +659,7 @@ func (s *Server) populateCachedMissedBlocksForPeriod(ctx context.Context, valida
 		}
 		validators[i].MissedBlocks = missed
 		validators[i].MissedBlocksPct = formatMissedPct(missed, totalBlocks)
-		validators[i].Status = computeStatus(validators[i].Jailed, missed)
+		validators[i].Status = computeStatus(validators[i].Jailed, missed, totalBlocks)
 	}
 }
 
@@ -686,7 +686,7 @@ func (s *Server) populateCachedMissedCyclesForPeriod(ctx context.Context, valida
 				validators[i].Reporters[j].MissedCycles = totalCycles
 			}
 			validators[i].Reporters[j].MissedCyclesPct = formatMissedPct(validators[i].Reporters[j].MissedCycles, totalCycles)
-			validators[i].Reporters[j].Status = computeStatus(validators[i].Reporters[j].Jailed, validators[i].Reporters[j].MissedCycles)
+			validators[i].Reporters[j].Status = computeStatus(validators[i].Reporters[j].Jailed, validators[i].Reporters[j].MissedCycles, totalCycles)
 		}
 	}
 }
@@ -776,13 +776,20 @@ const (
 	StatusJailed   = "Jailed"
 )
 
-// computeStatus returns the status based on jailed state and missed count.
-// Priority: Jailed > Degraded (missed > 10) > Active
-func computeStatus(jailed bool, missedCount int64) string {
+// A validator or reporter is Degraded only when it exceeds both limits. The count
+// keeps a few misses in a short history from flagging it.
+const (
+	degradedMinMissed = 10
+	degradedMissedPct = 1
+)
+
+// computeStatus returns the status based on jailed state and the share of blocks or cycles missed.
+// Priority: Jailed > Degraded (missed > 10 and > 1% of total) > Active
+func computeStatus(jailed bool, missed, total int64) string {
 	if jailed {
 		return StatusJailed
 	}
-	if missedCount > 10 {
+	if total > 0 && missed > degradedMinMissed && missed*100 > total*degradedMissedPct {
 		return StatusDegraded
 	}
 	return StatusActive
@@ -1397,11 +1404,11 @@ func (s *Server) buildValidatorTree(ctx context.Context) []ValidatorTree {
 			}
 
 			// Compute reporter status: Jailed > Degraded > Active
-			validators[i].Reporters[j].Status = computeStatus(validators[i].Reporters[j].Jailed, validators[i].Reporters[j].MissedCycles)
+			validators[i].Reporters[j].Status = computeStatus(validators[i].Reporters[j].Jailed, validators[i].Reporters[j].MissedCycles, totalCycles)
 		}
 
 		// Compute validator status: Jailed > Degraded > Active
-		validators[i].Status = computeStatus(validators[i].Jailed, validators[i].MissedBlocks)
+		validators[i].Status = computeStatus(validators[i].Jailed, validators[i].MissedBlocks, totalBlocks)
 	}
 
 	// Return top 10 validators, but always include our own validator
