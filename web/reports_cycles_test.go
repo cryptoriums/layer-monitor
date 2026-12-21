@@ -31,6 +31,7 @@ func setupWebTestDB(t *testing.T) blockdb.SQLDB {
 	tables := []string{
 		blockdb.TableNameReports,
 		blockdb.TableNameCycleRotations,
+		blockdb.TableNameBlockSigns,
 	}
 	for _, table := range tables {
 		_, err := wrappedDB.Exec(ctx, fmt.Sprintf("TRUNCATE TABLE %s", table))
@@ -470,4 +471,78 @@ func TestPopulateCachedMissedCyclesForPeriod_UpdatesReporterMetrics(t *testing.T
 	// reporterB has no cyclelist reports in this period, so it misses all cycles.
 	assert.Equal(t, int64(5), validators[0].Reporters[1].MissedCycles)
 	assert.Equal(t, "100%", validators[0].Reporters[1].MissedCyclesPct)
+}
+
+func TestComputeStatus(t *testing.T) {
+	tests := []struct {
+		name          string
+		jailed        bool
+		missed, total int64
+		want          string
+	}{
+		{"no misses", false, 0, 1000, StatusActive},
+		{"10 misses above 1%", false, 10, 20, StatusActive},
+		{"11 misses above 1%", false, 11, 20, StatusDegraded},
+		{"exactly 1%", false, 100, 10000, StatusActive},
+		{"just above 1%", false, 101, 10000, StatusDegraded},
+		{"many misses below 1%", false, 2547, 1000000, StatusActive},
+		{"unknown total", false, 100, 0, StatusActive},
+		{"jailed without misses", true, 0, 1000, StatusJailed},
+		{"jailed with misses", true, 1000, 1000, StatusJailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, computeStatus(tt.jailed, tt.missed, tt.total))
+		})
+	}
+}
+
+func TestPopulateCachedMissedCyclesForPeriod_StatusUsesTotalCycles(t *testing.T) {
+	ctx := context.Background()
+	db := setupWebTestDB(t)
+	server := newTestServer(db, 30)
+
+	_, err := db.Exec(ctx, fmt.Sprintf(
+		"INSERT INTO %s (%s, %s, %s) SELECT number, toString(number), now() - INTERVAL 1 HOUR FROM numbers(1200)",
+		blockdb.TableNameCycleRotations, blockdb.ColBlockHeight, blockdb.ColQueryID, blockdb.ColTimestamp))
+	require.NoError(t, err)
+	for reporter, submitted := range map[string]int{"below": 1189, "above": 1187} {
+		_, err := db.Exec(ctx, fmt.Sprintf(
+			"INSERT INTO %s (%s, %s, %s, %s) SELECT '%s', now() - INTERVAL 1 HOUR, 1, number FROM numbers(%d)",
+			blockdb.TableNameReports, blockdb.ColReporter, blockdb.ColTimestamp, blockdb.ColCyclelist,
+			blockdb.ColBlockNumber, reporter, submitted))
+		require.NoError(t, err)
+	}
+
+	validators := []CachedValidatorTree{{Reporters: []CachedReporterTree{{Address: "below"}, {Address: "above"}}}}
+	server.populateCachedMissedCyclesForPeriod(ctx, validators, 1)
+
+	reporters := validators[0].Reporters
+	assert.Equal(t, int64(11), reporters[0].MissedCycles)
+	assert.Equal(t, StatusActive, reporters[0].Status)
+	assert.Equal(t, int64(13), reporters[1].MissedCycles)
+	assert.Equal(t, StatusDegraded, reporters[1].Status)
+}
+
+func TestPopulateCachedMissedBlocksForPeriod_StatusUsesTotalBlocks(t *testing.T) {
+	ctx := context.Background()
+	db := setupWebTestDB(t)
+	server := newTestServer(db, 30)
+
+	for validator, signed := range map[string]int{"full": 1200, "below": 1189, "above": 1187} {
+		_, err := db.Exec(ctx, fmt.Sprintf(
+			"INSERT INTO %s (%s, %s, %s, %s, %s) SELECT number, now() - INTERVAL 1 HOUR, '%s', 1, '%s' FROM numbers(%d)",
+			blockdb.TableNameBlockSigns, blockdb.ColBlockHeight, blockdb.ColBlockTimestamp,
+			blockdb.ColValidatorAddress, blockdb.ColSigned, blockdb.ColSigType,
+			validator, blockdb.SigTypeConsensus, signed))
+		require.NoError(t, err)
+	}
+
+	validators := []CachedValidatorTree{{ValconsAddress: "below"}, {ValconsAddress: "above"}}
+	server.populateCachedMissedBlocksForPeriod(ctx, validators, 1)
+
+	assert.Equal(t, int64(11), validators[0].MissedBlocks)
+	assert.Equal(t, StatusActive, validators[0].Status)
+	assert.Equal(t, int64(13), validators[1].MissedBlocks)
+	assert.Equal(t, StatusDegraded, validators[1].Status)
 }
